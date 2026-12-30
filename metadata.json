@@ -1,0 +1,6 @@
+{
+  "name": "SAQDRI",
+  "description": "Discover Socotra, One Word at a Time — An immersive Arabic word puzzle game exploring the geography, villages, and natural beauty of Socotra Island, Yemen.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#143227"/>
+      <stop offset="55%" stop-color="#1a3d31"/>
+      <stop offset="100%" stop-color="#0d1f26"/>
+    </linearGradient>
+    <linearGradient id="canopy" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#2f6b4f"/>
+      <stop offset="100%" stop-color="#163b2a"/>
+    </linearGradient>
+    <linearGradient id="crimson" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#c94338"/>
+      <stop offset="100%" stop-color="#8b2620"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#bg)"/>
+  <!-- Horizon arc -->
+  <path d="M96 368 Q256 328 416 368" fill="none" stroke="#c9b48a" stroke-opacity="0.35" stroke-width="5" stroke-linecap="round"/>
+  <!-- Sun / resin ring -->
+  <circle cx="256" cy="240" r="142" fill="none" stroke="url(#crimson)" stroke-opacity="0.55" stroke-width="6"/>
+  <!-- Dragon Blood Tree umbrella canopy -->
+  <path d="M118 228 C128 148, 384 148, 394 228 C345 206, 167 206, 118 228 Z" fill="url(#canopy)" stroke="#d9c69e" stroke-opacity="0.6" stroke-width="4"/>
+  <!-- Branch network -->
+  <path d="M256 356 L256 266 M256 286 L206 232 M256 286 L306 232 M230 258 L168 220 M282 258 L344 220 M242 268 L224 218 M270 268 L288 218" stroke="#d9c69e" stroke-width="9" stroke-linecap="round" fill="none"/>
+  <!-- Trunk base -->
+  <path d="M236 358 Q256 344 276 358" stroke="#d9c69e" stroke-width="10" stroke-linecap="round" fill="none"/>
+  <!-- Crimson resin droplet accent -->
+  <circle cx="256" cy="144" r="12" fill="url(#crimson)"/>
+  <!-- Wordmark -->
+  <text x="256" y="428" font-family="Cairo, Tajawal, sans-serif" font-size="68" font-weight="800" fill="#f5ede0" text-anchor="middle">ساقطري</text>
+</svg>
