@@ -14,7 +14,7 @@ export const OfflineIndicator: React.FC = () => {
       className="fixed bottom-20 md:bottom-4 right-4 z-50 flex items-center gap-2 rounded-xl bg-[#8b2620] text-[#fff8f0] px-3.5 py-2 text-xs font-medium shadow-lg"
     >
       <WifiOff className="w-4 h-4 shrink-0" />
-      <span>وضع عدم الاتصال — اللعب متاح للمستويات المحفوظة</span>
+      <span>وضع عدم الاتصال — جميع المستويات متاحة بالكامل</span>
     </div>
   );
 };
