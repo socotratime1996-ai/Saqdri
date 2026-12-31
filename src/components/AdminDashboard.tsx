@@ -19,7 +19,17 @@ import type {
   ThemeMode,
 } from '../types/game';
 import { computeWordDifficulty } from '../utils/puzzleEngine';
-import { getDefaultConfig, getTotalStars } from '../utils/storage';
+import {
+  createPinSalt,
+  getDefaultConfig,
+  getTotalStars,
+  hashAdminPin,
+  isPinCryptoAvailable,
+  sanitizeImportedConfig,
+  sanitizePlainText,
+  stripCredentialsForExport,
+  verifyAdminPin,
+} from '../utils/storage';
 
 interface AdminDashboardProps {
   config: GameConfigOverrides;
@@ -52,8 +62,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [newLevelDiff, setNewLevelDiff] = useState<Difficulty>('medium');
   const [newLevelEnv, setNewLevelEnv] = useState<ThemeMode>('day');
 
-  // PIN change state
-  const [newPin, setNewPin] = useState(config.adminPin);
+  const hasPinConfigured = Boolean(config.adminPinHash && config.adminPinSalt);
+
+  // PIN change state (always empty; requires current PIN verification)
+  const [currentPinForChange, setCurrentPinForChange] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [confirmPin, setConfirmPin] = useState('');
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [lockUntilMs, setLockUntilMs] = useState(0);
+  const [pinBusy, setPinBusy] = useState(false);
 
   const flashNotice = (msg: string) => {
     setNotice(msg);
@@ -61,6 +78,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   if (!unlocked) {
+    const isLockedOut = Date.now() < lockUntilMs;
+    const lockSecondsLeft = Math.max(1, Math.ceil((lockUntilMs - Date.now()) / 1000));
+
     return (
       <div className="max-w-md mx-auto py-12 animate-fade-up space-y-5">
         <button
@@ -81,37 +101,115 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               لوحة إدارة ساقطري
             </h1>
             <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-              تُحفظ التعديلات محلياً على هذا المتصفح. رمز الدخول الافتراضي للمالك هو <span className="font-mono-num font-bold">1996</span> ويمكنك تغييره من الداخل.
+              {hasPinConfigured
+                ? 'تُحفظ التعديلات محلياً على هذا المتصفح. أدخل رمز المالك الذي قمت بإعداده مسبقاً.'
+                : 'لأول استخدام محلي: أنشئ رمز دخول خاص بالمالك (4 أحرف أو أرقام على الأقل). يُحفظ الرمز مُشفّراً محلياً.'}
             </p>
           </div>
 
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
-              if (pinInput === config.adminPin) {
-                setUnlocked(true);
-                setPinError('');
+              if (pinBusy) return;
+              if (!isPinCryptoAvailable()) {
+                setPinError('يلزم فتح اللعبة عبر رابط HTTPS أو localhost لتأمين رمز المالك.');
+                return;
+              }
+              if (hasPinConfigured) {
+                if (Date.now() < lockUntilMs) {
+                  setPinError(`محاولات كثيرة. انتظر ${Math.ceil((lockUntilMs - Date.now()) / 1000)} ثانية ثم حاول مجدداً.`);
+                  return;
+                }
+                setPinBusy(true);
+                const ok = await verifyAdminPin(pinInput, config);
+                setPinBusy(false);
+                if (ok) {
+                  setUnlocked(true);
+                  setPinInput('');
+                  setPinError('');
+                  setFailedAttempts(0);
+                  setLockUntilMs(0);
+                } else {
+                  const nextFails = failedAttempts + 1;
+                  setFailedAttempts(nextFails);
+                  setPinInput('');
+                  if (nextFails >= 5) {
+                    setLockUntilMs(Date.now() + 30_000);
+                    setFailedAttempts(0);
+                    setPinError('تم إيقاف المحاولات مؤقتاً لمدة 30 ثانية بعد عدة محاولات غير صحيحة.');
+                  } else {
+                    setPinError('رمز الدخول غير صحيح');
+                  }
+                }
               } else {
-                setPinError('رمز الدخول غير صحيح');
+                const candidate = pinInput.trim();
+                const confirmed = confirmPin.trim();
+                if (candidate.length < 4) {
+                  setPinError('يجب أن يتكون رمز المالك من 4 أحرف أو أرقام على الأقل.');
+                  return;
+                }
+                if (candidate !== confirmed) {
+                  setPinError('الرمزان غير متطابقين.');
+                  return;
+                }
+                setPinBusy(true);
+                try {
+                  const salt = createPinSalt();
+                  const hash = await hashAdminPin(candidate, salt);
+                  onSaveConfig({
+                    ...config,
+                    adminPin: undefined,
+                    adminPinHash: hash,
+                    adminPinSalt: salt,
+                  });
+                  setPinInput('');
+                  setConfirmPin('');
+                  setPinError('');
+                  setUnlocked(true);
+                } catch {
+                  setPinError('تعذر تأمين رمز المالك على هذا المتصفح.');
+                } finally {
+                  setPinBusy(false);
+                }
               }
             }}
             className="space-y-3"
           >
             <input
               type="password"
-              inputMode="numeric"
+              autoComplete="off"
               value={pinInput}
               onChange={(e) => setPinInput(e.target.value)}
-              placeholder="أدخل رمز المالك"
-              className="w-full min-h-[48px] text-center font-mono-num text-lg rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+              placeholder={hasPinConfigured ? 'أدخل رمز المالك' : 'أنشئ رمز المالك الجديد'}
+              maxLength={64}
+              disabled={pinBusy || isLockedOut}
+              className="w-full min-h-[48px] text-center font-mono-num text-lg rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] disabled:opacity-60"
               aria-label="رمز المالك"
             />
+            {!hasPinConfigured && (
+              <input
+                type="password"
+                autoComplete="off"
+                value={confirmPin}
+                onChange={(e) => setConfirmPin(e.target.value)}
+                placeholder="تأكيد رمز المالك"
+                maxLength={64}
+                disabled={pinBusy}
+                className="w-full min-h-[48px] text-center font-mono-num text-lg rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] disabled:opacity-60"
+                aria-label="تأكيد رمز المالك"
+              />
+            )}
             {pinError && <p className="text-xs text-[var(--accent-crimson)] font-semibold">{pinError}</p>}
             <button
               type="submit"
-              className="w-full min-h-[48px] rounded-xl bg-[var(--accent-forest)] hover:bg-[var(--accent-forest-hover)] text-white font-bold transition cursor-pointer"
+              disabled={pinBusy || isLockedOut}
+              className="w-full min-h-[48px] rounded-xl bg-[var(--accent-forest)] hover:bg-[var(--accent-forest-hover)] text-white font-bold transition cursor-pointer disabled:opacity-60"
             >
-              دخول لوحة الإدارة
+              {isLockedOut
+                ? `انتظر (${lockSecondsLeft}ث)`
+                : hasPinConfigured
+                  ? 'دخول لوحة الإدارة'
+                  : 'حفظ الرمز والدخول'}
             </button>
           </form>
         </div>
@@ -124,14 +222,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   );
 
   const handleSaveLocation = () => {
-    if (!editingLoc || !editingLoc.name.trim()) return;
+    if (!editingLoc) return;
+    const cleanName = sanitizePlainText(editingLoc.name, 80);
+    if (!cleanName) return;
     const normalized: SocotraLocation = {
       id: editingLoc.id,
-      name: editingLoc.name.trim(),
+      name: cleanName,
       worldId: UNIFIED_WORLD_ID,
-      difficulty: computeWordDifficulty(editingLoc.name),
+      difficulty: computeWordDifficulty(cleanName),
       photoKey: editingLoc.photoKey || 'hero_day',
-      clue: editingLoc.clue?.trim() || undefined,
+      clue: sanitizePlainText(editingLoc.clue ?? '', 140) || undefined,
     };
     const exists = config.locations.some((l) => l.id === normalized.id);
     const updatedLocs = exists
@@ -170,45 +270,46 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const handleExportJson = () => {
-    const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' });
+    const safePayload = stripCredentialsForExport(config);
+    const blob = new Blob([JSON.stringify(safePayload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = 'saqatri-database-backup.json';
     a.click();
     URL.revokeObjectURL(url);
-    flashNotice('تم تصدير نسخة احتياطية JSON');
+    flashNotice('تم تصدير نسخة احتياطية JSON بدون بيانات الدخول');
   };
 
   const handleImportJson = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const inputEl = e.target;
+    const file = inputEl.files?.[0];
     if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      flashNotice('حجم ملف JSON يتجاوز الحد المسموح (2 ميجابايت)');
+      inputEl.value = '';
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(String(reader.result)) as GameConfigOverrides;
-        if (Array.isArray(parsed.locations) && Array.isArray(parsed.levels)) {
-          onSaveConfig({
-            ...parsed,
-            worlds: config.worlds,
-            locations: parsed.locations.map((l) => ({
-              id: l.id,
-              name: l.name,
-              worldId: UNIFIED_WORLD_ID,
-              difficulty: computeWordDifficulty(l.name),
-              photoKey: l.photoKey || 'hero_day',
-              clue: l.clue,
-            })),
-            levels: parsed.levels.map((lv) => ({
-              ...lv,
-              worldId: UNIFIED_WORLD_ID,
-            })),
-          });
-          flashNotice('تم استيراد قاعدة البيانات الموحّدة بنجاح');
+        const parsed: unknown = JSON.parse(String(reader.result));
+        const sanitized = sanitizeImportedConfig(parsed, config);
+        if (!sanitized) {
+          flashNotice('بنية ملف JSON غير صالحة أو تحتوي على بيانات مرفوضة');
+          return;
         }
+        onSaveConfig(sanitized);
+        flashNotice('تم استيراد قاعدة البيانات الموحّدة بعد التحقق بنجاح');
       } catch {
         flashNotice('تعذر قراءة ملف JSON');
+      } finally {
+        inputEl.value = '';
       }
+    };
+    reader.onerror = () => {
+      flashNotice('تعذر قراءة الملف المحدد');
+      inputEl.value = '';
     };
     reader.readAsText(file);
   };
@@ -501,25 +602,66 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
               <label className="text-xs font-medium text-[var(--text-secondary)] block">تغيير رمز المالك</label>
-              <div className="flex gap-2">
+              <div className="space-y-2">
                 <input
-                  type="text"
-                  value={newPin}
-                  onChange={(e) => setNewPin(e.target.value)}
-                  className="flex-1 min-h-[40px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-sm font-mono-num text-[var(--text-primary)]"
+                  type="password"
+                  autoComplete="off"
+                  value={currentPinForChange}
+                  onChange={(e) => setCurrentPinForChange(e.target.value)}
+                  placeholder="الرمز الحالي"
+                  maxLength={64}
+                  className="w-full min-h-[40px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-sm font-mono-num text-[var(--text-primary)]"
+                  aria-label="الرمز الحالي"
                 />
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (newPin.trim().length >= 4) {
-                      onSaveConfig({ ...config, adminPin: newPin.trim() });
-                      flashNotice('تم تحديث رمز المالك');
-                    }
-                  }}
-                  className="min-h-[40px] px-4 rounded-xl bg-[var(--accent-forest)] text-white text-xs font-semibold cursor-pointer"
-                >
-                  حفظ
-                </button>
+                <div className="flex gap-2">
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    value={newPin}
+                    onChange={(e) => setNewPin(e.target.value)}
+                    placeholder="الرمز الجديد (4+ أحرف أو أرقام)"
+                    maxLength={64}
+                    className="flex-1 min-h-[40px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-sm font-mono-num text-[var(--text-primary)]"
+                    aria-label="الرمز الجديد"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const next = newPin.trim();
+                      if (next.length < 4) {
+                        flashNotice('يجب أن يتكون الرمز الجديد من 4 أحرف أو أرقام على الأقل');
+                        return;
+                      }
+                      if (!isPinCryptoAvailable()) {
+                        flashNotice('يلزم رابط HTTPS أو localhost لتغيير رمز المالك');
+                        return;
+                      }
+                      const verified = await verifyAdminPin(currentPinForChange, config);
+                      if (!verified) {
+                        flashNotice('الرمز الحالي غير صحيح');
+                        return;
+                      }
+                      try {
+                        const salt = createPinSalt();
+                        const hash = await hashAdminPin(next, salt);
+                        onSaveConfig({
+                          ...config,
+                          adminPin: undefined,
+                          adminPinHash: hash,
+                          adminPinSalt: salt,
+                        });
+                        setCurrentPinForChange('');
+                        setNewPin('');
+                        flashNotice('تم تحديث رمز المالك وتشفيره محلياً');
+                      } catch {
+                        flashNotice('تعذر تحديث رمز المالك');
+                      }
+                    }}
+                    className="min-h-[40px] px-4 rounded-xl bg-[var(--accent-forest)] text-white text-xs font-semibold cursor-pointer"
+                  >
+                    حفظ
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -550,7 +692,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  onSaveConfig(getDefaultConfig());
+                  const defaults = getDefaultConfig();
+                  onSaveConfig({
+                    ...defaults,
+                    ...(config.adminPinHash && config.adminPinSalt
+                      ? { adminPinHash: config.adminPinHash, adminPinSalt: config.adminPinSalt }
+                      : {}),
+                  });
                   flashNotice('تمت استعادة قاعدة البيانات الموحّدة الأصلية');
                 }}
                 className="inline-flex items-center gap-1.5 min-h-[42px] px-4 rounded-xl text-xs font-semibold text-[var(--accent-crimson)] hover:bg-[var(--accent-crimson)]/10 cursor-pointer"

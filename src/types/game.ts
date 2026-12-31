@@ -240,7 +240,9 @@ export interface GameConfigOverrides {
   levels: GameLevel[];
   dailyOverrideLocationId: string | null;
   leaderboardEnabled: boolean;
-  adminPin: string;
+  adminPin?: string; // Legacy plaintext field kept optional only for one-time read/migration
+  adminPinHash?: string;
+  adminPinSalt?: string;
 }
 
 export interface VictorySummary {

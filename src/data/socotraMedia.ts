@@ -58,8 +58,19 @@ export const SOCOTRA_MEDIA: Record<string, MediaAsset> = {
   },
 };
 
+function isSafeLocalAssetPath(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.length > 260) return false;
+  if (/[\u0000-\u001F\u007F\\]/.test(trimmed)) return false;
+  if (!trimmed.startsWith('./')) return false;
+  if (trimmed.includes('..')) return false;
+  if (trimmed.includes(':')) return false;
+  if (trimmed.startsWith('//')) return false;
+  return /^\.\/[a-zA-Z0-9._\-/]+$/.test(trimmed);
+}
+
 export function resolveMediaSrc(photoKey: string, customUrl?: string): string {
-  if (customUrl && customUrl.trim().length > 0) {
+  if (customUrl && isSafeLocalAssetPath(customUrl)) {
     return customUrl.trim();
   }
   return SOCOTRA_MEDIA[photoKey]?.src ?? SOCOTRA_MEDIA.hero_day.src;
