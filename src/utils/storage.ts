@@ -57,6 +57,10 @@ export function getDefaultProgress(): PlayerProgress {
     perfectLevelsCount: 0,
     timeAttackWins: 0,
     pictureWins: 0,
+    unlockedStageIds: ['stage-hadibo'],
+    currentStageId: 'stage-hadibo',
+    claimedStageBonuses: [],
+    journeyCompleted: false,
   };
 }
 
@@ -156,53 +160,6 @@ export function loadConfig(): GameConfigOverrides {
       }
     }
 
-    const rawLevels = Array.isArray(parsed.levels) && parsed.levels.length > 0 ? parsed.levels : defaults.levels;
-    let migratedLevels =
-      rawLevels.length < 67
-        ? defaults.levels
-        : rawLevels
-            .filter((lv) => !REMOVED_LOCATION_IDS.has(lv.locationId))
-            .map((lv) => {
-              const rawMode = lv.mode as string;
-              const safeMode =
-                rawMode === 'picture'
-                  ? ('complete_name' as const)
-                  : rawMode === 'mcq'
-                  ? ('word_search' as const)
-                  : lv.mode;
-              return {
-                ...lv,
-                worldId: 'socotra',
-                mode: safeMode,
-              };
-            });
-
-    // Ensure every location (including newly added ones) has a playable level in the unified progression
-    const coveredLocationIds = new Set(migratedLevels.map((lv) => lv.locationId));
-    let maxOrder = migratedLevels.reduce((m, lv) => Math.max(m, lv.order), 0);
-    for (const defLoc of defaults.locations) {
-      if (!coveredLocationIds.has(defLoc.id)) {
-        const defLevel = defaults.levels.find((dl) => dl.locationId === defLoc.id);
-        maxOrder += 1;
-        migratedLevels = [
-          ...migratedLevels,
-          defLevel
-            ? { ...defLevel, id: `lvl-${String(maxOrder).padStart(2, '0')}`, order: maxOrder }
-            : {
-                id: `lvl-${String(maxOrder).padStart(2, '0')}`,
-                order: maxOrder,
-                worldId: 'socotra',
-                locationId: defLoc.id,
-                mode: 'word_search' as const,
-                difficulty: defLoc.difficulty,
-                environment: defLoc.difficulty === 'expert' ? ('night' as const) : ('day' as const),
-                rewardCoins: 65,
-                rewardXp: 80,
-              },
-        ];
-      }
-    }
-
     const safeDailyOverride =
       parsed.dailyOverrideLocationId && REMOVED_LOCATION_IDS.has(parsed.dailyOverrideLocationId)
         ? null
@@ -211,7 +168,7 @@ export function loadConfig(): GameConfigOverrides {
     return {
       locations: mergedLocations,
       worlds: defaults.worlds,
-      levels: migratedLevels,
+      levels: defaults.levels,
       dailyOverrideLocationId: safeDailyOverride,
       leaderboardEnabled: typeof parsed.leaderboardEnabled === 'boolean' ? parsed.leaderboardEnabled : true,
       adminPin: typeof parsed.adminPin === 'string' && parsed.adminPin.trim().length > 0 ? parsed.adminPin : defaults.adminPin,

@@ -36,12 +36,16 @@ import {
   type PuzzleSlot,
   type WordSearchPuzzle,
 } from '../utils/puzzleEngine';
+import { InteractivePuzzleBoard } from './InteractivePuzzleBoard';
 
 interface GameplayScreenProps {
   level: GameLevel;
   location: SocotraLocation;
   world?: WorldDefinition;
   allLocations: SocotraLocation[];
+  stageTitleAr?: string;
+  sectionOrder?: number;
+  sectionTitleAr?: string;
   coins: number;
   totalScore: number;
   globalTheme: ThemeMode;
@@ -52,6 +56,8 @@ interface GameplayScreenProps {
     mistakes: number;
     hintsUsed: number;
     solvedCount: number;
+    explanationAr?: string;
+    answerLabelAr?: string;
   }) => void;
   onExit: () => void;
   onToggleTheme: (mode: ThemeMode) => void;
@@ -71,6 +77,9 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
   level,
   location,
   allLocations,
+  stageTitleAr,
+  sectionOrder,
+  sectionTitleAr,
   coins,
   totalScore,
   globalTheme,
@@ -79,8 +88,9 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
   onExit,
   onToggleTheme,
 }) => {
+  const isInteractiveContent = Boolean(level.content);
   // For Time Attack we cycle through a randomized queue of locations starting with the level's location
-  const isTimeAttack = level.mode === 'time_attack';
+  const isTimeAttack = level.mode === 'time_attack' && !isInteractiveContent;
   const targetGoal = isTimeAttack ? level.targetCount ?? 4 : 1;
 
   const [roundQueue] = useState<SocotraLocation[]>(() => {
@@ -215,10 +225,11 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
   );
 
   useEffect(() => {
+    if (isInteractiveContent) return;
     initRound(activeLocation, effectiveMode);
     setClueRevealed(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeLocation.id, effectiveMode, initRound]);
+  }, [activeLocation.id, effectiveMode, initRound, isInteractiveContent]);
 
   // Countdown tick — strictly guarded against duplicate completion calls
   useEffect(() => {
@@ -775,41 +786,53 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
               <span className="font-semibold text-[var(--text-primary)]">
-                {level.order > 0 ? `المستوى ${level.order}` : 'تحدٍ خاص'} · صعوبة: {DIFFICULTY_LABELS_AR[level.difficulty]}
+                {stageTitleAr && sectionOrder
+                  ? `${stageTitleAr} · القسم ${sectionOrder} من 7`
+                  : level.order > 0
+                  ? `المستوى ${level.order}`
+                  : 'تحدٍ خاص'}{' '}
+                · صعوبة: {DIFFICULTY_LABELS_AR[level.difficulty]}
               </span>
               <span>
                 {MODE_LABELS_AR[level.mode]}
                 {isTimeAttack ? ` · ${solvedCount}/${targetGoal}` : ''}
               </span>
             </div>
+            {sectionTitleAr && (
+              <div className="text-[11px] font-medium text-[var(--text-muted)]">
+                {sectionTitleAr}
+              </div>
+            )}
             <div className="h-2 rounded-full bg-[var(--bg-surface-muted)] overflow-hidden" aria-label="تقدم اللغز">
               <div
                 className="h-full rounded-full bg-gradient-to-l from-[var(--accent-forest)] to-[var(--accent-crimson)] transition-all duration-300"
-                style={{ width: `${progressPct}%` }}
+                style={{ width: `${isInteractiveContent ? (roundCleared ? 100 : 12) : progressPct}%` }}
               />
             </div>
           </div>
 
-          {/* Prompt Heading */}
-          <div className="text-center space-y-2 py-1">
-            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[var(--text-primary)] text-balance">
-              {promptTitle}
-            </h1>
-            {effectiveMode === 'word_search' ? (
-              <p className="max-w-lg mx-auto text-xs sm:text-sm leading-relaxed text-[var(--text-primary)]/90 font-medium">
-                {WS_INSTRUCTION_AR}
+          {/* Prompt Heading (word puzzle modes only; interactive modes render their own crisp prompt) */}
+          {!isInteractiveContent && (
+            <div className="text-center space-y-2 py-1">
+              <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[var(--text-primary)] text-balance">
+                {promptTitle}
+              </h1>
+              {effectiveMode === 'word_search' ? (
+                <p className="max-w-lg mx-auto text-xs sm:text-sm leading-relaxed text-[var(--text-primary)]/90 font-medium">
+                  {WS_INSTRUCTION_AR}
+                </p>
+              ) : null}
+              <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+                عدد الأحرف: <strong className="font-mono-num text-[var(--text-primary)]">{wordLen}</strong>
+                {activeLocation.name.includes(' ') ? ' · اسم يتكون من كلمتين' : ''}
               </p>
-            ) : null}
-            <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
-              عدد الأحرف: <strong className="font-mono-num text-[var(--text-primary)]">{wordLen}</strong>
-              {activeLocation.name.includes(' ') ? ' · اسم يتكون من كلمتين' : ''}
-            </p>
-            {clueRevealed && (
-              <div className="max-w-md mx-auto rounded-2xl bg-[var(--bg-surface-muted)]/85 border border-[var(--border-subtle)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)] animate-fade-up">
-                {generatedClue}
-              </div>
-            )}
-          </div>
+              {clueRevealed && (
+                <div className="max-w-md mx-auto rounded-2xl bg-[var(--bg-surface-muted)]/85 border border-[var(--border-subtle)] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)] animate-fade-up">
+                  {generatedClue}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Timed Out State */}
           {timedOut ? (
@@ -829,6 +852,32 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
                 <span>إعادة المحاولة</span>
               </button>
             </div>
+          ) : isInteractiveContent && level.content ? (
+            <InteractivePuzzleBoard
+              content={level.content}
+              disabled={timedOut || roundCleared}
+              onMistake={() => setMistakes((m) => m + 1)}
+              onHintUsed={() => setHintsUsed((h) => h + 1)}
+              onSuccess={(explanationAr, answerLabelAr) => {
+                if (hasCompletedRef.current) return;
+                hasCompletedRef.current = true;
+                setRoundCleared(true);
+                const stars = calculatePerformanceStars(mistakes, hintsUsed);
+                const score = calculateScore(level.difficulty, stars, timeLeft);
+                pendingTimerRef.current = window.setTimeout(() => {
+                  soundEngine.playVictory();
+                  onCompleteRef.current({
+                    stars,
+                    score,
+                    mistakes,
+                    hintsUsed,
+                    solvedCount: 1,
+                    explanationAr,
+                    answerLabelAr,
+                  });
+                }, 900);
+              }}
+            />
           ) : effectiveMode === 'word_search' && wsPuzzle ? (
             /* Mode A: Arabic Word Search Grid (RTL horizontal & TTB vertical ONLY) */
             <div className="space-y-4 py-1">
@@ -1028,76 +1077,80 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
             </div>
           )}
 
-          {/* Feedback Status */}
-          <div className="min-h-[24px] text-center">
-            {statusMsg && (
-              <p
-                role="status"
-                className={`text-sm font-bold animate-fade-up ${
-                  roundCleared ? 'text-[var(--accent-forest)] dark:text-[#7ed4ab]' : 'text-[var(--accent-crimson)]'
-                }`}
-              >
-                {statusMsg}
-              </p>
-            )}
-          </div>
-
-          {/* 4-Action Coin-Powered Hint Toolbar (no photo hint) */}
-          <div className="pt-4 border-t border-[var(--border-subtle)] space-y-3">
-            <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
-              <span className="inline-flex items-center gap-1.5 font-medium">
-                <Lightbulb className="w-3.5 h-3.5" />
-                <span>التلميحات المتبقية: {MAX_HINTS_PER_LEVEL - hintsUsed}</span>
-              </span>
-              <span className="font-mono-num">أخطاء: {mistakes}</span>
+          {/* Feedback Status (word puzzles only) */}
+          {!isInteractiveContent && (
+            <div className="min-h-[24px] text-center">
+              {statusMsg && (
+                <p
+                  role="status"
+                  className={`text-sm font-bold animate-fade-up ${
+                    roundCleared ? 'text-[var(--accent-forest)] dark:text-[#7ed4ab]' : 'text-[var(--accent-crimson)]'
+                  }`}
+                >
+                  {statusMsg}
+                </p>
+              )}
             </div>
+          )}
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              <button
-                type="button"
-                onClick={() => handleRevealLetter(true)}
-                disabled={!canUseHint}
-                className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/70 hover:bg-[var(--bg-surface-muted)] disabled:opacity-40 p-3 min-h-[62px] text-xs font-semibold text-[var(--text-primary)] transition cursor-pointer"
-              >
-                <Sparkles className="w-4 h-4 text-[var(--accent-forest)] dark:text-[#7ed4ab]" />
-                <span>أول حرف ({HINT_COSTS.revealFirst})</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleRevealLetter(false)}
-                disabled={!canUseHint}
-                className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/70 hover:bg-[var(--bg-surface-muted)] disabled:opacity-40 p-3 min-h-[62px] text-xs font-semibold text-[var(--text-primary)] transition cursor-pointer"
-              >
-                <Eye className="w-4 h-4 text-[var(--accent-ocean)]" />
-                <span>كشف حرف ({HINT_COSTS.revealLetter})</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleRemoveDecoys}
-                disabled={!canUseHint || !hasDecoys}
-                className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/70 hover:bg-[var(--bg-surface-muted)] disabled:opacity-40 p-3 min-h-[62px] text-xs font-semibold text-[var(--text-primary)] transition cursor-pointer"
-              >
-                <Trash2 className="w-4 h-4 text-[var(--accent-crimson)]" />
-                <span>
-                  {effectiveMode === 'word_search'
-                    ? `تخفيف خاطئة (${HINT_COSTS.removeWrong})`
-                    : `حذف الخاطئ (${HINT_COSTS.removeWrong})`}
+          {/* 4-Action Coin-Powered Hint Toolbar (word puzzles only) */}
+          {!isInteractiveContent && (
+            <div className="pt-4 border-t border-[var(--border-subtle)] space-y-3">
+              <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <Lightbulb className="w-3.5 h-3.5" />
+                  <span>التلميحات المتبقية: {MAX_HINTS_PER_LEVEL - hintsUsed}</span>
                 </span>
-              </button>
+                <span className="font-mono-num">أخطاء: {mistakes}</span>
+              </div>
 
-              <button
-                type="button"
-                onClick={handleShowClue}
-                disabled={!canUseHint || clueRevealed}
-                className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/70 hover:bg-[var(--bg-surface-muted)] disabled:opacity-40 p-3 min-h-[62px] text-xs font-semibold text-[var(--text-primary)] transition cursor-pointer"
-              >
-                <HelpCircle className="w-4 h-4 text-[var(--accent-sand)]" />
-                <span>تلميح نصي ({HINT_COSTS.showClue})</span>
-              </button>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => handleRevealLetter(true)}
+                  disabled={!canUseHint}
+                  className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/70 hover:bg-[var(--bg-surface-muted)] disabled:opacity-40 p-3 min-h-[62px] text-xs font-semibold text-[var(--text-primary)] transition cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4 text-[var(--accent-forest)] dark:text-[#7ed4ab]" />
+                  <span>أول حرف ({HINT_COSTS.revealFirst})</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleRevealLetter(false)}
+                  disabled={!canUseHint}
+                  className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/70 hover:bg-[var(--bg-surface-muted)] disabled:opacity-40 p-3 min-h-[62px] text-xs font-semibold text-[var(--text-primary)] transition cursor-pointer"
+                >
+                  <Eye className="w-4 h-4 text-[var(--accent-ocean)]" />
+                  <span>كشف حرف ({HINT_COSTS.revealLetter})</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleRemoveDecoys}
+                  disabled={!canUseHint || !hasDecoys}
+                  className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/70 hover:bg-[var(--bg-surface-muted)] disabled:opacity-40 p-3 min-h-[62px] text-xs font-semibold text-[var(--text-primary)] transition cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4 text-[var(--accent-crimson)]" />
+                  <span>
+                    {effectiveMode === 'word_search'
+                      ? `تخفيف خاطئة (${HINT_COSTS.removeWrong})`
+                      : `حذف الخاطئ (${HINT_COSTS.removeWrong})`}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleShowClue}
+                  disabled={!canUseHint || clueRevealed}
+                  className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/70 hover:bg-[var(--bg-surface-muted)] disabled:opacity-40 p-3 min-h-[62px] text-xs font-semibold text-[var(--text-primary)] transition cursor-pointer"
+                >
+                  <HelpCircle className="w-4 h-4 text-[var(--accent-sand)]" />
+                  <span>تلميح نصي ({HINT_COSTS.showClue})</span>
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
     </div>

@@ -20,6 +20,11 @@ import {
 } from './components/Screens';
 import { SplashIntro } from './components/SplashIntro';
 import { VictoryModal } from './components/VictoryModal';
+import {
+  computeJourneyProgress,
+  INITIAL_JOURNEY_STAGES,
+  syncJourneyProgressFields,
+} from './data/journeyStages';
 import { ACHIEVEMENTS } from './data/worldsAndLevels';
 import type {
   Difficulty,
@@ -66,12 +71,18 @@ export default function App() {
 
   const [firstTimeIntro, setFirstTimeIntro] = useState<boolean>(() => !hasSeenIntro());
   const [screen, setScreen] = useState<GameScreen>('splash');
-  const [difficultyFilter, setDifficultyFilter] = useState<Difficulty | 'all'>('all');
+  const [selectedStageId, setSelectedStageId] = useState<string | null>(null);
 
   const [activeLevel, setActiveLevel] = useState<GameLevel | null>(null);
   const [activeModeKind, setActiveModeKind] = useState<'normal' | 'daily' | 'weekend'>('normal');
   const [playNonce, setPlayNonce] = useState(0);
   const [victory, setVictory] = useState<VictorySummary | null>(null);
+
+  const journeyStages = INITIAL_JOURNEY_STAGES;
+  const journey = useMemo(
+    () => computeJourneyProgress(journeyStages, config.levels, progress.completedLevels),
+    [journeyStages, config.levels, progress.completedLevels]
+  );
 
   const todayKey = getTodayKey();
   const totalStars = useMemo(() => getTotalStars(progress), [progress]);
@@ -136,36 +147,57 @@ export default function App() {
     setScreen('menu');
   };
 
-  const handleNavigate = (target: GameScreen, diffFilter?: Difficulty | 'all') => {
+  const handleNavigate = (target: GameScreen, _diffFilter?: Difficulty | 'all') => {
     soundEngine.playTap();
-    if (diffFilter) setDifficultyFilter(diffFilter);
-    else if (target === 'map') setDifficultyFilter('all');
+    if (target === 'map') {
+      setSelectedStageId(null);
+    }
     setScreen(target);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const launchLevel = (level: GameLevel, kind: 'normal' | 'daily' | 'weekend' = 'normal') => {
-    soundEngine.unlockAndStartMusic();
-    soundEngine.playTap();
-    setVictory(null);
-    setActiveLevel(level);
-    setActiveModeKind(kind);
-    setPlayNonce((n) => n + 1);
-    setScreen('play');
-    window.scrollTo({ top: 0 });
-  };
+  const launchLevel = useCallback(
+    (level: GameLevel, kind: 'normal' | 'daily' | 'weekend' = 'normal') => {
+      // Strictly prevent launching a normal journey puzzle inside a locked stage
+      if (kind === 'normal' && level.stageId) {
+        const unlockedSet = new Set(journey.unlockedStageIds);
+        if (!unlockedSet.has(level.stageId)) {
+          soundEngine.playWrong();
+          setSelectedStageId(null);
+          setScreen('map');
+          return;
+        }
+        setSelectedStageId(level.stageId);
+      }
+      soundEngine.unlockAndStartMusic();
+      soundEngine.playTap();
+      setVictory(null);
+      setActiveLevel(level);
+      setActiveModeKind(kind);
+      setPlayNonce((n) => n + 1);
+      setScreen('play');
+      window.scrollTo({ top: 0 });
+    },
+    [journey.unlockedStageIds]
+  );
 
   const handlePlayNext = () => {
+    const unlockedSet = new Set(journey.unlockedStageIds);
     const sorted = [...config.levels].sort((a, b) => a.order - b.order);
-    const nextUnfinished = sorted.find((l) => !progress.completedLevels[l.id]) ?? sorted[0];
+    const nextUnfinished =
+      sorted.find((l) => (!l.stageId || unlockedSet.has(l.stageId)) && !progress.completedLevels[l.id]) ??
+      sorted.find((l) => !l.stageId || unlockedSet.has(l.stageId)) ??
+      sorted[0];
     if (nextUnfinished) {
       launchLevel(nextUnfinished, 'normal');
     }
   };
 
   const handlePlayRandom = () => {
-    const unfinished = config.levels.filter((l) => !progress.completedLevels[l.id]);
-    const pool = unfinished.length > 0 ? unfinished : config.levels;
+    const unlockedSet = new Set(journey.unlockedStageIds);
+    const unlockedLevels = config.levels.filter((l) => !l.stageId || unlockedSet.has(l.stageId));
+    const unfinished = unlockedLevels.filter((l) => !progress.completedLevels[l.id]);
+    const pool = unfinished.length > 0 ? unfinished : unlockedLevels;
     if (pool.length === 0) return;
     const chosen = pool[Math.floor(Math.random() * pool.length)];
     launchLevel(chosen, 'normal');
@@ -237,7 +269,15 @@ export default function App() {
   };
 
   const handleLevelComplete = useCallback(
-    (result: { stars: number; score: number; mistakes: number; hintsUsed: number; solvedCount: number }) => {
+    (result: {
+      stars: number;
+      score: number;
+      mistakes: number;
+      hintsUsed: number;
+      solvedCount: number;
+      explanationAr?: string;
+      answerLabelAr?: string;
+    }) => {
       if (!activeLevel) return;
       const loc = config.locations.find((l) => l.id === activeLevel.locationId) ?? dailyLocation;
       const prevStarsTotal = getTotalStars(progress);
@@ -273,7 +313,57 @@ export default function App() {
           ? progress.streak + 1
           : 1;
 
-      // World completion bonus check
+      // Stage & journey progression evaluation
+      const prevJourney = computeJourneyProgress(journeyStages, config.levels, progress.completedLevels);
+      const nextJourney = computeJourneyProgress(journeyStages, config.levels, updatedCompleted);
+
+      const activeStageEntry =
+        activeModeKind === 'normal' && activeLevel.stageId
+          ? nextJourney.perStage.find((s) => s.stage.id === activeLevel.stageId)
+          : undefined;
+      const prevStageEntry =
+        activeModeKind === 'normal' && activeLevel.stageId
+          ? prevJourney.perStage.find((s) => s.stage.id === activeLevel.stageId)
+          : undefined;
+
+      const justCompletedStage =
+        activeModeKind === 'normal' &&
+        activeStageEntry?.isCompleted &&
+        !prevStageEntry?.isCompleted
+          ? activeStageEntry.stage
+          : undefined;
+
+      const activeSecSummary =
+        activeModeKind === 'normal' && activeLevel.sectionId
+          ? activeStageEntry?.sectionSummaries.find((s) => s.section.id === activeLevel.sectionId)
+          : undefined;
+      const prevSecSummary =
+        activeModeKind === 'normal' && activeLevel.sectionId
+          ? prevStageEntry?.sectionSummaries.find((s) => s.section.id === activeLevel.sectionId)
+          : undefined;
+      const justCompletedSection =
+        activeSecSummary?.isCompleted && !prevSecSummary?.isCompleted
+          ? activeSecSummary.section
+          : undefined;
+
+      const nextClaimedStages = [...(progress.claimedStageBonuses ?? [])];
+      let stageBonusCoins = 0;
+      let stageBonusXp = 0;
+      if (justCompletedStage && !nextClaimedStages.includes(justCompletedStage.id)) {
+        stageBonusCoins = justCompletedStage.completionBonusCoins;
+        stageBonusXp = justCompletedStage.completionBonusXp;
+        nextClaimedStages.push(justCompletedStage.id);
+      }
+
+      const nextUnlockedStage =
+        justCompletedStage
+          ? nextJourney.perStage.find((s) => s.stage.order === justCompletedStage.order + 1)?.stage
+          : undefined;
+
+      const isFinalJourneyVictory =
+        activeModeKind === 'normal' && nextJourney.journeyCompleted && !prevJourney.journeyCompleted;
+
+      // World (full journey) completion bonus check
       let worldBonusEarned = 0;
       const nextClaimedWorlds = [...progress.claimedWorldBonuses];
       if (activeModeKind === 'normal') {
@@ -290,10 +380,10 @@ export default function App() {
         }
       }
 
-      const candidateProgress: PlayerProgress = {
+      const rawCandidate: PlayerProgress = {
         ...progress,
-        coins: progress.coins + coinsEarned + worldBonusEarned,
-        xp: progress.xp + xpEarned,
+        coins: progress.coins + coinsEarned + stageBonusCoins + worldBonusEarned,
+        xp: progress.xp + xpEarned + stageBonusXp,
         totalScore: progress.totalScore + result.score,
         bestTimeAttackScore:
           activeLevel.mode === 'time_attack'
@@ -308,6 +398,7 @@ export default function App() {
         completedLevels: updatedCompleted,
         discoveredLocationIds: nextDiscovered,
         claimedWorldBonuses: nextClaimedWorlds,
+        claimedStageBonuses: nextClaimedStages,
         pictureWins:
           progress.pictureWins +
           (activeLevel.mode === 'word_search' ||
@@ -317,6 +408,8 @@ export default function App() {
             : 0),
         timeAttackWins: progress.timeAttackWins + (activeLevel.mode === 'time_attack' ? 1 : 0),
       };
+
+      const candidateProgress = syncJourneyProgressFields(rawCandidate, journeyStages, config.levels);
 
       // Achievement check
       const newlyUnlockedAchievements = ACHIEVEMENTS.filter(
@@ -334,12 +427,12 @@ export default function App() {
         ];
       }
 
-      // World unlock detection
+      // World / stage unlock celebration audio
       const nextStarsTotal = getTotalStars(candidateProgress);
       const newlyUnlockedWorld = config.worlds.find(
         (w) => prevStarsTotal < w.unlockStarsRequired && nextStarsTotal >= w.unlockStarsRequired
       );
-      if (newlyUnlockedWorld) {
+      if (newlyUnlockedWorld || justCompletedStage || isFinalJourneyVictory) {
         soundEngine.playWorldUnlock();
       }
 
@@ -353,16 +446,27 @@ export default function App() {
         stars: result.stars,
         score: result.score,
         coinsEarned,
-        xpEarned,
+        xpEarned: xpEarned + stageBonusXp,
         worldBonusEarned,
         newlyUnlockedAchievements,
         newlyUnlockedWorld,
         isDaily: activeModeKind === 'daily',
         isWeekend: activeModeKind === 'weekend',
         solvedCount: result.solvedCount,
+        explanationAr: result.explanationAr,
+        answerLabelAr: result.answerLabelAr,
+        completedSection: justCompletedSection,
+        completedStage: justCompletedStage,
+        stageCompletedPuzzles: activeStageEntry?.completedCount,
+        nextUnlockedStage,
+        stageBonusCoins,
+        isFinalJourneyVictory,
+        totalJourneyLevels: nextJourney.overallTotal,
+        totalJourneySections: nextJourney.totalSectionsCount,
+        totalJourneyRegions: journeyStages.length,
       });
     },
-    [activeLevel, activeModeKind, config, dailyLocation, progress, todayKey]
+    [activeLevel, activeModeKind, config, dailyLocation, journeyStages, progress, todayKey]
   );
 
   const sortedLevels = useMemo(() => [...config.levels].sort((a, b) => a.order - b.order), [config.levels]);
@@ -370,8 +474,36 @@ export default function App() {
     if (!activeLevel || activeModeKind !== 'normal') return null;
     const idx = sortedLevels.findIndex((l) => l.id === activeLevel.id);
     if (idx === -1 || idx + 1 >= sortedLevels.length) return null;
-    return sortedLevels[idx + 1];
+    const next = sortedLevels[idx + 1];
+    // Stay strictly inside the same stage; crossing to a new stage goes via the stage-unlock button!
+    if (activeLevel.stageId && next.stageId && next.stageId !== activeLevel.stageId) {
+      return null;
+    }
+    return next;
   }, [activeLevel, activeModeKind, sortedLevels]);
+
+  const handleOpenFinalVictory = () => {
+    if (!journey.journeyCompleted) return;
+    const lastLevel = sortedLevels[sortedLevels.length - 1];
+    const lastLoc =
+      (lastLevel && config.locations.find((l) => l.id === lastLevel.locationId)) ?? dailyLocation;
+    const lastProg = lastLevel ? progress.completedLevels[lastLevel.id] : undefined;
+    soundEngine.playWorldUnlock();
+    setVictory({
+      level: lastLevel,
+      location: lastLoc,
+      stars: lastProg?.stars ?? 3,
+      score: lastProg?.bestScore ?? 0,
+      coinsEarned: 0,
+      xpEarned: 0,
+      worldBonusEarned: 0,
+      newlyUnlockedAchievements: [],
+      isFinalJourneyVictory: true,
+      totalJourneyLevels: journey.overallTotal,
+      totalJourneySections: journey.totalSectionsCount,
+      totalJourneyRegions: journeyStages.length,
+    });
+  };
 
   if (screen === 'splash') {
     return (
@@ -420,37 +552,55 @@ export default function App() {
 
         {screen === 'map' && (
           <InteractiveMap
-            key={difficultyFilter}
-            worlds={config.worlds}
+            stages={journeyStages}
             levels={config.levels}
             locations={config.locations}
             progress={progress}
-            initialDifficulty={difficultyFilter}
+            initialStageId={selectedStageId}
             onSelectLevel={(lv) => launchLevel(lv, 'normal')}
-            onPlayRandom={handlePlayRandom}
+            onOpenFinalVictory={handleOpenFinalVictory}
           />
         )}
 
-        {screen === 'play' && activeLevel && (
-          <GameplayScreen
-            key={`${activeLevel.id}-${playNonce}`}
-            level={activeLevel}
-            location={
-              config.locations.find((l) => l.id === activeLevel.locationId) ??
-              config.locations[0] ??
-              dailyLocation
-            }
-            world={config.worlds.find((w) => w.id === activeLevel.worldId)}
-            allLocations={config.locations}
-            coins={progress.coins}
-            totalScore={progress.totalScore}
-            globalTheme={effectiveTheme}
-            onSpendCoins={handleSpendCoins}
-            onComplete={handleLevelComplete}
-            onExit={() => handleNavigate(activeModeKind === 'normal' ? 'map' : 'daily')}
-            onToggleTheme={handleToggleTheme}
-          />
-        )}
+        {screen === 'play' && activeLevel && (() => {
+          const stg = activeLevel.stageId
+            ? journeyStages.find((s) => s.id === activeLevel.stageId)
+            : undefined;
+          const sec =
+            stg && activeLevel.sectionId
+              ? stg.sections.find((s) => s.id === activeLevel.sectionId)
+              : undefined;
+          return (
+            <GameplayScreen
+              key={`${activeLevel.id}-${playNonce}`}
+              level={activeLevel}
+              location={
+                config.locations.find((l) => l.id === activeLevel.locationId) ??
+                config.locations[0] ??
+                dailyLocation
+              }
+              world={config.worlds.find((w) => w.id === activeLevel.worldId)}
+              allLocations={config.locations}
+              stageTitleAr={stg?.titleAr}
+              sectionOrder={sec?.order}
+              sectionTitleAr={sec?.titleAr}
+              coins={progress.coins}
+              totalScore={progress.totalScore}
+              globalTheme={effectiveTheme}
+              onSpendCoins={handleSpendCoins}
+              onComplete={handleLevelComplete}
+              onExit={() => {
+                if (activeModeKind === 'normal') {
+                  setSelectedStageId(activeLevel.stageId ?? null);
+                  setScreen('map');
+                } else {
+                  handleNavigate('daily');
+                }
+              }}
+              onToggleTheme={handleToggleTheme}
+            />
+          );
+        })()}
 
         {screen === 'daily' && (
           <DailyChallengeScreen
@@ -523,10 +673,25 @@ export default function App() {
           }}
           onReplay={() => {
             if (activeLevel) launchLevel(activeLevel, activeModeKind);
+            else if (victory.level) launchLevel(victory.level, 'normal');
+          }}
+          onEnterNextStage={(stageId) => {
+            setVictory(null);
+            setSelectedStageId(stageId);
+            setScreen('map');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
           onReturnMap={() => {
             setVictory(null);
-            handleNavigate(activeModeKind === 'normal' ? 'map' : 'daily');
+            if (victory.isFinalJourneyVictory) {
+              setSelectedStageId(null);
+              setScreen('map');
+            } else if (activeModeKind === 'normal') {
+              setSelectedStageId(activeLevel?.stageId ?? null);
+              setScreen('map');
+            } else {
+              handleNavigate('daily');
+            }
           }}
         />
       )}

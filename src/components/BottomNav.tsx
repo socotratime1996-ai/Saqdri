@@ -10,7 +10,7 @@ interface BottomNavProps {
 const ITEMS: Array<{ id: GameScreen; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'menu', label: 'الرئيسية', icon: Home },
   { id: 'worlds', label: 'الصعوبة', icon: Compass },
-  { id: 'map', label: 'المستويات', icon: Map },
+  { id: 'map', label: 'الرحلة', icon: Map },
   { id: 'achievements', label: 'الإنجازات', icon: Award },
   { id: 'profile', label: 'حسابي', icon: User },
 ];
@@ -77,7 +77,7 @@ export const DesktopHeader: React.FC<DesktopHeaderProps> = ({
           {[
             { id: 'menu' as GameScreen, label: 'الرئيسية' },
             { id: 'worlds' as GameScreen, label: 'درجات الصعوبة' },
-            { id: 'map' as GameScreen, label: 'المسار الموحّد' },
+            { id: 'map' as GameScreen, label: 'خريطة الرحلة' },
             { id: 'daily' as GameScreen, label: 'التحدي اليومي' },
             { id: 'achievements' as GameScreen, label: 'الإنجازات' },
           ].map((link) => {

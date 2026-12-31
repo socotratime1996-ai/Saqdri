@@ -17,11 +17,83 @@ export type PuzzleMode =
   | 'complete_name'
   | 'word_challenge'
   | 'time_attack'
-  | 'advanced_letters';
+  | 'advanced_letters'
+  | 'mcq'
+  | 'clue_guess'
+  | 'identify_place'
+  | 'match_pairs'
+  | 'fill_blank'
+  | 'scene_id';
 
 export type Difficulty = 'easy' | 'medium' | 'hard' | 'expert';
 
 export type ThemeMode = 'day' | 'night';
+
+export type SectionThemeId =
+  | 'villages'
+  | 'beaches'
+  | 'mountains_caves'
+  | 'flora'
+  | 'wildlife'
+  | 'marine'
+  | 'reserves'
+  | 'culture'
+  | 'geography_history'
+  | 'landmarks';
+
+export type PuzzleContent =
+  | {
+      kind: 'mcq';
+      questionAr: string;
+      optionsAr: string[];
+      correctIndex: number;
+      explanationAr: string;
+      answerLabelAr: string;
+    }
+  | {
+      kind: 'clue_guess';
+      promptAr: string;
+      cluesAr: string[];
+      optionsAr: string[];
+      correctIndex: number;
+      explanationAr: string;
+      answerLabelAr: string;
+    }
+  | {
+      kind: 'identify_place';
+      promptAr: string;
+      cluesAr: string[];
+      optionsAr: string[];
+      correctIndex: number;
+      explanationAr: string;
+      answerLabelAr: string;
+    }
+  | {
+      kind: 'match_pairs';
+      promptAr: string;
+      pairs: Array<{ left: string; right: string }>;
+      explanationAr: string;
+      answerLabelAr: string;
+    }
+  | {
+      kind: 'fill_blank';
+      sentenceBeforeAr: string;
+      sentenceAfterAr: string;
+      answerWordAr: string;
+      optionsAr: string[];
+      correctIndex: number;
+      explanationAr: string;
+      answerLabelAr: string;
+    }
+  | {
+      kind: 'scene_id';
+      imageKey: string;
+      questionAr: string;
+      optionsAr: string[];
+      correctIndex: number;
+      explanationAr: string;
+      answerLabelAr: string;
+    };
 
 // Unified single category for all Socotra locations — no geographical terrain subdivisions
 export type WorldId = string;
@@ -49,18 +121,53 @@ export interface WorldDefinition {
   plannedLevelCount: number;
 }
 
+export interface StageSectionDefinition {
+  id: string;
+  stageId: string;
+  order: number; // 1..7 within stage
+  titleAr: string; // Unique Arabic section title
+  themeId: SectionThemeId;
+  themeLabelAr: string;
+  focusLocationId: string; // Distinct Socotra region (NEVER equal to stage anchor!)
+  focusLocationName: string; // Exact verified Arabic name
+  difficulty: Difficulty;
+  difficultyLabelAr: string;
+  levelIds: string[]; // Ordered puzzles inside this section (multiple per section)
+}
+
+export interface StageDefinition {
+  id: string;
+  order: number; // 1..76
+  titleAr: string; // Real Socotra anchor location name (stage title ONLY)
+  subtitleAr: string; // Journey order / difficulty label
+  milestoneLabelAr?: string; // بداية الرحلة / منتصف الرحلة / المحطة الختامية
+  anchorLocationId: string;
+  difficultyBand: Difficulty;
+  theme: ThemeMode;
+  imageKey: string;
+  accentHex: string;
+  sections: StageSectionDefinition[];
+  levelIds: string[]; // Flattened exact ordered level IDs across all 7 sections
+  completionBonusCoins: number;
+  completionBonusXp: number;
+}
+
 export interface GameLevel {
   id: string;
   order: number;
   worldId: WorldId;
+  stageId?: string;
+  sectionId?: string;
   locationId: string;
   mode: PuzzleMode;
+  titleAr?: string;
   difficulty: Difficulty;
   environment: ThemeMode;
   timeLimitSec?: number;
   targetCount?: number;
   rewardCoins: number;
   rewardXp: number;
+  content?: PuzzleContent;
 }
 
 export interface LevelProgress {
@@ -120,6 +227,11 @@ export interface PlayerProgress {
   perfectLevelsCount: number;
   timeAttackWins: number;
   pictureWins: number;
+  // Stage-based island exploration journey state (saved locally in localStorage)
+  unlockedStageIds?: string[];
+  currentStageId?: string;
+  claimedStageBonuses?: string[];
+  journeyCompleted?: boolean;
 }
 
 export interface GameConfigOverrides {
@@ -144,4 +256,16 @@ export interface VictorySummary {
   isDaily?: boolean;
   isWeekend?: boolean;
   solvedCount?: number;
+  explanationAr?: string;
+  answerLabelAr?: string;
+  // Section, Stage completion & final island victory flags
+  completedSection?: StageSectionDefinition;
+  completedStage?: StageDefinition;
+  stageCompletedPuzzles?: number;
+  nextUnlockedStage?: StageDefinition;
+  stageBonusCoins?: number;
+  isFinalJourneyVictory?: boolean;
+  totalJourneyLevels?: number;
+  totalJourneySections?: number;
+  totalJourneyRegions?: number;
 }

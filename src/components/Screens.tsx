@@ -153,7 +153,7 @@ export const MainMenuScreen: React.FC<MainMenuProps> = ({
               اكتشف سقطرى، كلمةً تلو الأخرى
             </h1>
             <p className="text-sm sm:text-base text-[#e6dac3]">
-              مسار موحّد لـ {locations.length} اسماً أصلياً · تم إكمال {completedCount} من {levels.length} مستوى · {totalStars}★
+              رحلة عبر جزيرة سقطرى: حديبو ← قلنسية ← إرسل · {completedCount} من {levels.length} مستوى · {totalStars}★
             </p>
           </div>
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
@@ -163,7 +163,7 @@ export const MainMenuScreen: React.FC<MainMenuProps> = ({
               className="min-h-[54px] px-7 py-3 rounded-2xl bg-[#b4382f] hover:bg-[#c94338] text-white font-display font-bold text-lg shadow-xl shadow-black/30 inline-flex items-center justify-center gap-2.5 transition active:scale-[0.98] cursor-pointer"
             >
               <Play className="w-5 h-5 fill-current" />
-              <span>{completedCount === 0 ? 'ابدأ اللعب' : 'متابعة اللعب'}</span>
+              <span>{completedCount === 0 ? 'ابدأ الرحلة من حديبو' : completedCount >= levels.length ? 'مراجعة الرحلة' : 'متابعة الرحلة'}</span>
             </button>
             <button
               type="button"
@@ -221,8 +221,8 @@ export const MainMenuScreen: React.FC<MainMenuProps> = ({
           className="text-right rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--accent-forest)] p-5 space-y-2 transition active:scale-[0.99] cursor-pointer"
         >
           <Map className="w-6 h-6 text-[var(--accent-ocean)]" />
-          <div className="font-display font-bold text-base text-[var(--text-primary)]">المسار الموحّد</div>
-          <div className="text-xs text-[var(--text-muted)]">{levels.length} مستوى متسلسل</div>
+          <div className="font-display font-bold text-base text-[var(--text-primary)]">خريطة الرحلة</div>
+          <div className="text-xs text-[var(--text-muted)]">{locations.length} مرحلة · {locations.length * 7} قسماً · {levels.length} لغز</div>
         </button>
 
         <button
